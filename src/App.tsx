@@ -35,7 +35,8 @@ export default function App() {
   const [hasEnded, setHasEnded] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [durationSec, setDurationSec] = useState(0);
-  const [droneEnabled, setDroneEnabled] = useState(false);
+  const [ambientEnabled, setAmbientEnabled] = useState(true);
+  const [ambientVolume, setAmbientVolume] = useState(0.14);
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -70,14 +71,15 @@ export default function App() {
       setError(null);
       setHasEnded(false);
 
+      // Unlock AudioContext and ambient audio nodes synchronously inside the user gesture
+      const engine = engineRef.current;
+      if (engine) {
+        const node = engine.attachAudioElement(audioEl);
+        setAnalyser(node);
+      }
+
       // Reuse already-loaded performance if matching voice and not regenerating
       if (performance && performance.voice === targetVoice && !options?.forceRefresh) {
-        const engine = engineRef.current;
-        if (engine) {
-          const node = engine.attachAudioElement(audioEl);
-          setAnalyser(node);
-        }
-
         if (typeof options?.seekToSegment === 'number') {
           const timing = performance.segmentTimings[options.seekToSegment];
           if (timing) {
@@ -167,6 +169,7 @@ export default function App() {
         audioEl.currentTime = 0;
         setCurrentTime(0);
         setHasEnded(false);
+        engineRef.current?.resetAmbientPosition();
       }
       void loadAndPlay(voice);
     } else {
@@ -181,6 +184,7 @@ export default function App() {
     setCurrentTime(0);
     setHasEnded(false);
     setHasStarted(true);
+    engineRef.current?.resetAmbientPosition();
     void audioEl.play();
   }, [performance]);
 
@@ -224,12 +228,17 @@ export default function App() {
     [hasStarted, loadAndPlay, performance, voice],
   );
 
-  const handleToggleDrone = useCallback(() => {
-    setDroneEnabled((prev) => {
+  const handleToggleAmbient = useCallback(() => {
+    setAmbientEnabled((prev) => {
       const next = !prev;
-      engineRef.current?.setDroneEnabled(next);
+      engineRef.current?.setAmbientEnabled(next);
       return next;
     });
+  }, []);
+
+  const handleChangeAmbientVolume = useCallback((volume: number) => {
+    setAmbientVolume(volume);
+    engineRef.current?.setAmbientVolume(volume);
   }, []);
 
   const handleRegenerate = useCallback(() => {
@@ -392,14 +401,16 @@ export default function App() {
         currentTime={currentTime}
         durationSec={durationSec}
         voice={voice}
-        droneEnabled={droneEnabled}
+        ambientEnabled={ambientEnabled}
+        ambientVolume={ambientVolume}
         isFinalLine={isFinalLine}
         analyser={analyser}
         onTogglePlay={handleTogglePlay}
         onRestart={handleRestart}
         onSeek={handleSeek}
         onChangeVoice={handleChangeVoice}
-        onToggleDrone={handleToggleDrone}
+        onToggleAmbient={handleToggleAmbient}
+        onChangeAmbientVolume={handleChangeAmbientVolume}
         onRegenerate={handleRegenerate}
       />
     </div>

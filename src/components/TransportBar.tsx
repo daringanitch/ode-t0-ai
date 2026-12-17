@@ -9,14 +9,16 @@ interface TransportBarProps {
   currentTime: number;
   durationSec: number;
   voice: VoiceOption;
-  droneEnabled: boolean;
+  ambientEnabled: boolean;
+  ambientVolume: number;
   isFinalLine: boolean;
   analyser: AnalyserNode | null;
   onTogglePlay: () => void;
   onRestart: () => void;
   onSeek: (timeSec: number) => void;
   onChangeVoice: (voice: VoiceOption) => void;
-  onToggleDrone: () => void;
+  onToggleAmbient: () => void;
+  onChangeAmbientVolume: (volume: number) => void;
   onRegenerate: () => void;
 }
 
@@ -34,14 +36,16 @@ export function TransportBar({
   currentTime,
   durationSec,
   voice,
-  droneEnabled,
+  ambientEnabled,
+  ambientVolume,
   isFinalLine,
   analyser,
   onTogglePlay,
   onRestart,
   onSeek,
   onChangeVoice,
-  onToggleDrone,
+  onToggleAmbient,
+  onChangeAmbientVolume,
   onRegenerate,
 }: TransportBarProps) {
   const progressPct =
@@ -115,7 +119,7 @@ export function TransportBar({
           />
         </div>
 
-        {/* Right: Voice Timbre, Subtle Drone Toggle & New Take */}
+        {/* Right: Voice Timbre, Light Ambient Music & New Take */}
         <div className="flex items-center gap-3 sm:gap-4 shrink-0">
           <div
             role="group"
@@ -139,23 +143,46 @@ export function TransportBar({
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={onToggleDrone}
-            aria-pressed={droneEnabled}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
-              droneEnabled
-                ? 'border-[#C8A96E]/50 text-[#C8A96E]'
-                : 'border-white/10 text-[#9C988F] hover:text-[#EDEBE6]'
-            }`}
-          >
-            {droneEnabled ? (
-              <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
-            ) : (
-              <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleAmbient}
+              aria-pressed={ambientEnabled}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                ambientEnabled
+                  ? 'border-[#C8A96E]/50 text-[#C8A96E]'
+                  : 'border-white/10 text-[#9C988F] hover:text-[#EDEBE6]'
+              }`}
+            >
+              {ambientEnabled ? (
+                <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>Ambient</span>
+            </button>
+
+            {ambientEnabled && (
+              <div className="hidden lg:flex items-center w-16 relative h-5">
+                <div className="w-full h-[2px] bg-white/15 pointer-events-none">
+                  <div
+                    className="h-full bg-[#C8A96E]"
+                    style={{ width: `${Math.min(100, (ambientVolume / 0.35) * 100)}%` }}
+                  />
+                </div>
+                <input
+                  type="range"
+                  min={0.02}
+                  max={0.35}
+                  step={0.01}
+                  value={ambientVolume}
+                  onChange={(e) => onChangeAmbientVolume(Number(e.target.value))}
+                  aria-label="Ambient background volume"
+                  className="cinema-scrubber absolute inset-0 w-full h-full"
+                />
+              </div>
             )}
-            <span>Drone</span>
-          </button>
+          </div>
 
           <button
             type="button"

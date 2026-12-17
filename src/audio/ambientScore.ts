@@ -1,9 +1,12 @@
 import { MovementId } from '../data/poem';
 
+const AMBIENT_TRACK_URL =
+  '/assets/aistudio/____THIS_IS_WHAT_HEAVEN_MUST_SOUND_LIKE__48a36162.mp3';
+
 /**
- * Manages the Web Audio AnalyserNode attached to the HTMLAudioElement and an
- * optional, ultra-restrained dark harmonic drone that drops cleanly to zero
- * before the poem's final line so the ending lands in stark silence.
+ * Manages the Web Audio AnalyserNode attached to the narration <audio> element
+ * and mixes the uploaded ethereal choral track softly beneath the voice,
+ * fading cleanly to complete silence before the poem's final line.
  */
 export class CinemaAudioEngine {
   private ctx: AudioContext | null = null;
@@ -11,18 +14,26 @@ export class CinemaAudioEngine {
   private mediaSource: MediaElementAudioSourceNode | null = null;
   private connectedElement: HTMLAudioElement | null = null;
 
-  private droneGain: GainNode | null = null;
-  private droneFilter: BiquadFilterNode | null = null;
-  private oscLow: OscillatorNode | null = null;
-  private oscFifth: OscillatorNode | null = null;
-  private droneEnabled = false;
+  private ambientEl: HTMLAudioElement | null = null;
+  private ambientSource: MediaElementAudioSourceNode | null = null;
+  private ambientFilter: BiquadFilterNode | null = null;
+  private ambientGain: GainNode | null = null;
+
+  private ambientEnabled = true;
+  private ambientVolume = 0.14;
   private isPlaying = false;
+  private currentMovement: MovementId = 'wonder';
+  private isFinalSilence = false;
+  private pauseTimeout: ReturnType<typeof setTimeout> | null = null;
 
   public attachAudioElement(audioEl: HTMLAudioElement): AnalyserNode | null {
     if (typeof window === 'undefined') return null;
 
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
     }
@@ -42,6 +53,7 @@ export class CinemaAudioEngine {
       this.connectedElement = audioEl;
     }
 
+    this.ensureAmbientNodes();
     return this.analyser;
   }
 
@@ -49,101 +61,157 @@ export class CinemaAudioEngine {
     return this.analyser;
   }
 
-  private ensureDroneNodes(): void {
-    if (!this.ctx || this.droneGain) return;
+  private ensureAmbientNodes(): void {
+    if (!this.ctx || this.ambientGain) return;
 
+    const el = new Audio(AMBIENT_TRACK_URL);
+    el.loop = true;
+    el.crossOrigin = 'anonymous';
+    el.preload = 'auto';
+
+    // Gentle warm low-pass veil so the ethereal choral timbre sits smoothly
+    // behind the narrator's voice without masking vocal clarity
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(115, this.ctx.currentTime);
-    filter.Q.setValueAtTime(0.8, this.ctx.currentTime);
+    filter.frequency.setValueAtTime(3200, this.ctx.currentTime);
+    filter.Q.setValueAtTime(0.5, this.ctx.currentTime);
 
-    const masterGain = this.ctx.createGain();
-    masterGain.gain.setValueAtTime(0.0001, this.ctx.currentTime);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, this.ctx.currentTime);
 
-    // D1 (36.71 Hz) fundamental + slightly detuned A1 (55.0 Hz) fifth
-    const osc1 = this.ctx.createOscillator();
-    osc1.type = 'sine';
-    osc1.frequency.setValueAtTime(36.71, this.ctx.currentTime);
+    const source = this.ctx.createMediaElementSource(el);
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
 
-    const osc2 = this.ctx.createOscillator();
-    osc2.type = 'triangle';
-    osc2.frequency.setValueAtTime(55.0, this.ctx.currentTime);
-    osc2.detune.setValueAtTime(-4, this.ctx.currentTime);
-
-    const osc2Gain = this.ctx.createGain();
-    osc2Gain.gain.setValueAtTime(0.32, this.ctx.currentTime);
-
-    osc1.connect(filter);
-    osc2.connect(osc2Gain);
-    osc2Gain.connect(filter);
-    filter.connect(masterGain);
-    masterGain.connect(this.ctx.destination);
-
-    osc1.start();
-    osc2.start();
-
-    this.droneFilter = filter;
-    this.droneGain = masterGain;
-    this.oscLow = osc1;
-    this.oscFifth = osc2;
+    this.ambientEl = el;
+    this.ambientSource = source;
+    this.ambientFilter = filter;
+    this.ambientGain = gain;
   }
 
-  public setDroneEnabled(enabled: boolean): void {
-    this.droneEnabled = enabled;
+  public setAmbientEnabled(enabled: boolean): void {
+    this.ambientEnabled = enabled;
     if (enabled && this.ctx) {
       if (this.ctx.state === 'suspended') {
         void this.ctx.resume();
       }
-      this.ensureDroneNodes();
+      this.ensureAmbientNodes();
     }
-    this.updateDroneState('wonder', false);
+    this.syncAmbientPlayback();
   }
 
-  public setPlaying(playing: boolean, movement: MovementId, isFinalLine: boolean): void {
+  public setAmbientVolume(volume: number): void {
+    this.ambientVolume = Math.max(0, Math.min(0.45, volume));
+    this.syncAmbientPlayback();
+  }
+
+  public resetAmbientPosition(): void {
+    if (this.ambientEl) {
+      this.ambientEl.currentTime = 0;
+    }
+  }
+
+  public setPlaying(
+    playing: boolean,
+    movement: MovementId,
+    isFinalLine: boolean,
+  ): void {
     this.isPlaying = playing;
+    this.currentMovement = movement;
+    this.isFinalSilence = isFinalLine;
+
     if (playing && this.ctx?.state === 'suspended') {
       void this.ctx.resume();
     }
-    if (playing && this.droneEnabled) {
-      this.ensureDroneNodes();
+    if (playing && this.ambientEnabled) {
+      this.ensureAmbientNodes();
     }
-    this.updateDroneState(movement, isFinalLine);
+    this.syncAmbientPlayback();
   }
 
-  public updateDroneState(movement: MovementId, isFinalLine: boolean): void {
-    if (!this.ctx || !this.droneGain || !this.droneFilter) return;
-
-    const now = this.ctx.currentTime;
-    // Cut completely to silence before/during the final line and when paused or disabled
-    if (!this.droneEnabled || !this.isPlaying || isFinalLine) {
-      this.droneGain.gain.cancelScheduledValues(now);
-      this.droneGain.gain.setTargetAtTime(0.0001, now, isFinalLine ? 0.35 : 0.25);
+  private syncAmbientPlayback(): void {
+    if (!this.ctx || !this.ambientGain || !this.ambientEl || !this.ambientFilter) {
       return;
     }
 
-    const targetGain =
-      movement === 'wonder' ? 0.032 : movement === 'unease' ? 0.044 : 0.056;
-    const targetCutoff =
-      movement === 'wonder' ? 110 : movement === 'unease' ? 135 : 165;
+    if (this.pauseTimeout) {
+      clearTimeout(this.pauseTimeout);
+      this.pauseTimeout = null;
+    }
 
-    this.droneGain.gain.cancelScheduledValues(now);
-    this.droneGain.gain.setTargetAtTime(targetGain, now, 1.1);
-    this.droneFilter.frequency.cancelScheduledValues(now);
-    this.droneFilter.frequency.setTargetAtTime(targetCutoff, now, 1.2);
+    const now = this.ctx.currentTime;
+    const shouldAudible =
+      this.ambientEnabled &&
+      this.isPlaying &&
+      !this.isFinalSilence &&
+      this.ambientVolume > 0.001;
+
+    if (!shouldAudible) {
+      const fadeTime = this.isFinalSilence ? 0.55 : 0.18;
+      this.ambientGain.gain.cancelScheduledValues(now);
+      this.ambientGain.gain.setTargetAtTime(0.0001, now, fadeTime);
+
+      const el = this.ambientEl;
+      if (!this.isPlaying || !this.ambientEnabled) {
+        this.pauseTimeout = setTimeout(() => {
+          if (!this.isPlaying || !this.ambientEnabled) {
+            el.pause();
+          }
+        }, 420);
+      }
+      return;
+    }
+
+    // Subtle tonal darkening as the poem moves from wonder toward dread
+    const movementMultiplier =
+      this.currentMovement === 'wonder'
+        ? 1.0
+        : this.currentMovement === 'unease'
+          ? 0.92
+          : 0.82;
+    const cutoffHz =
+      this.currentMovement === 'wonder'
+        ? 3400
+        : this.currentMovement === 'unease'
+          ? 2700
+          : 2100;
+
+    if (this.ambientEl.paused) {
+      void this.ambientEl.play().catch(() => {
+        // Ignore autoplay rejection if not in user gesture; narration trigger retries
+      });
+    }
+
+    this.ambientFilter.frequency.cancelScheduledValues(now);
+    this.ambientFilter.frequency.setTargetAtTime(cutoffHz, now, 1.0);
+
+    this.ambientGain.gain.cancelScheduledValues(now);
+    this.ambientGain.gain.setTargetAtTime(
+      Math.max(0.0001, this.ambientVolume * movementMultiplier),
+      now,
+      0.85,
+    );
   }
 
   public dispose(): void {
+    if (this.pauseTimeout) {
+      clearTimeout(this.pauseTimeout);
+      this.pauseTimeout = null;
+    }
     try {
-      this.oscLow?.stop();
-      this.oscFifth?.stop();
+      this.ambientEl?.pause();
+      if (this.ambientEl) {
+        this.ambientEl.src = '';
+      }
       void this.ctx?.close();
     } catch {
       // Ignore cleanup errors on already-closed contexts
     }
-    this.oscLow = null;
-    this.oscFifth = null;
-    this.droneGain = null;
-    this.droneFilter = null;
+    this.ambientEl = null;
+    this.ambientSource = null;
+    this.ambientFilter = null;
+    this.ambientGain = null;
     this.mediaSource = null;
     this.analyser = null;
     this.connectedElement = null;
