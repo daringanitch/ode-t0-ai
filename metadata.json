@@ -1,0 +1,6 @@
+{
+  "name": "Ode to the Artificial Mind",
+  "description": "A dark, cinematic spoken-word performance of 'Ode to the Artificial Mind' narrated in a solemn, mature British voice.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
